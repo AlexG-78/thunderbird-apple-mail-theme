@@ -469,10 +469,11 @@ function setup(w, labels) {
   };
   const folderChanged = () => threads();
 
-  // --- pictures: added to each card when Thunderbird fills it
+  // --- pictures: added to each card when Thunderbird fills it (fillRow since Thunderbird 159, _fillRow up to 140 ESR)
   const Card = w.customElements.get("thread-card");
-  const fillRow = Card.prototype.fillRow;
-  Card.prototype.fillRow = function () {
+  const FILL = "fillRow" in Card.prototype ? "fillRow" : "_fillRow";
+  const fillRow = Card.prototype[FILL];
+  Card.prototype[FILL] = function () {
     fillRow.call(this);
     try {
       picture(this);
@@ -490,7 +491,9 @@ function setup(w, labels) {
     if (!pic) {
       pic = doc.createElement("span");
       pic.className = `${KEY}-picture`;
-      container.insertBefore(pic, container.querySelector(".read-status-column")?.nextSibling ?? null);
+      // after the unread dot's column: .read-status-column since Thunderbird 159, the first .thread-card-column before
+      const dot = container.querySelector(":scope > :is(.read-status-column, .thread-card-column:first-child)");
+      container.insertBefore(pic, dot?.nextSibling ?? null);
     }
     const hdr = !card.dataset.properties?.includes("dummy") && card.view?.getMsgHdrAt(card._index);
     if (!hdr) {
@@ -629,7 +632,8 @@ function setup(w, labels) {
     const v = w.gViewWrapper;
     const hdr = (v?.isMultiFolder || v?.isVirtual) && !card.dataset.properties?.includes("dummy")
       && card.view?.getMsgHdrAt(card._index);
-    box.textContent = hdr ? `${hdr.folder.localizedName} – ${hdr.folder.server.prettyName}` : "";
+    // the folder's shown name: localizedName in Thunderbird 159, prettyName in 140 ESR
+    box.textContent = hdr ? `${hdr.folder.localizedName ?? hdr.folder.prettyName} – ${hdr.folder.server.prettyName}` : "";
   }
 
   // --- toolbar: where the sidebar ends and the message pane starts, in the main window
@@ -746,7 +750,7 @@ function setup(w, labels) {
       top.document.documentElement.removeAttribute(`${KEY}-mail`);
       for (const v of ["sidebar-end", "toolbar-shift"])
         top.document.documentElement.style.removeProperty(`--${KEY}-${v}`);
-      Card.prototype.fillRow = fillRow;
+      Card.prototype[FILL] = fillRow;
       w.threadPane.densityChange = densityChange;
       w.clearTimeout(previewTimer);
       for (const el of doc.querySelectorAll(`.${KEY}-picture, .${KEY}-count, .${KEY}-box, .${KEY}-preview`))

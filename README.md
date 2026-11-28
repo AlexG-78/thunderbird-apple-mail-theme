@@ -28,11 +28,23 @@ app menu > Add-ons and Themes > Extensions > Mail Quick Actions.
 Remove it again with `python install.py remove`: the settings from before come back, settings you changed since are
 kept. After an update of this repository, run `python install.py` again.
 
+**Light or dark:** app menu > Add-ons and Themes > Themes > *Light* or *Dark*; *System theme — auto* follows the
+desktop. The look is not one of the themes in that list (a Thunderbird theme can only change colours, not the layout):
+it lives in the profile's `userChrome.css` and follows whichever of them is chosen.
+
+**Another theme before:** rules of an older userChrome.css theme (FluentBird and the like) or your own rules would mix
+with the look, for example its see-through window. The installer sets them aside in
+`chrome/userChrome.before-mail-look.css` (and `userContent.before-mail-look.css`), which Thunderbird does not load;
+`remove` puts them back. `--keep-css` leaves them where they are.
+
+**Contact pictures** come from the address book (a contact's photo), else the initials, as in Mail; nothing is
+fetched from the internet.
+
 ## What it changes in the profile
 
 | Where | What |
 |---|---|
-| `chrome/userChrome.css`, `chrome/userContent.css` | a marked block (`mbp115-mail begin` … `end`); your own rules stay |
+| `chrome/userChrome.css`, `chrome/userContent.css` | a marked block (`mbp115-mail begin` … `end`); other rules are set aside in `chrome/*.before-mail-look.css` |
 | `prefs.js` | the settings in [prefs.js](prefs.js) |
 | `xulstore.json` | the layout in [xulstore.json](xulstore.json): toolbar, sidebar, message header |
 | `extensions/` | the add-on in [addon/](addon/) as an .xpi |
@@ -42,13 +54,14 @@ kept. After an update of this repository, run `python install.py` again.
 
 - **Windows** (tested with Thunderbird 160): the window buttons move to the left, Close first, as on a Mac. Windows
   with a title bar of their own (compose, a message in its own window) keep Windows' buttons.
-- **Linux**: the window buttons follow the desktop's button layout. The desktop parts (dock icon, GTK title bars and
-  temporary folder of the snap) stay in [mbp115-linux](https://github.com/AlexG-78/mbp115-linux).
+- **Linux** (headless tests with Thunderbird 140 ESR, the snap): the window buttons follow the desktop's button
+  layout. The desktop parts (dock icon, GTK title bars and temporary folder of the snap) stay in
+  [mbp115-linux](https://github.com/AlexG-78/mbp115-linux).
 - **macOS**: not tested.
 
 ## Tests
 
-- `python test/test_install.py` - install, change, install again, remove on a made-up profile
+- `python test/test_install.py` - install, set aside other rules, change, install again, remove on a made-up profile
 - `python test/shot.py out.png [--dark]` - a screenshot of a headless Thunderbird with made-up mails and the look
 - `test/run.sh`, `test/survey.sh` - the same in a headless GNOME Shell (Linux, Thunderbird snap)
 

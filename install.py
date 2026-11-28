@@ -6,11 +6,15 @@
   python install.py status     exit 0 if applied, 1 if not, 4 = no Thunderbird profile
   --profile DIR                work on that profile instead of the default one
   --yes                        do not ask
+  --keep-css                   leave other rules in userChrome.css and userContent.css where they are
 
 Thunderbird must be closed: it writes prefs.js and xulstore.json when it quits.
 In the profile: a marked block in chrome/userChrome.css and chrome/userContent.css (the files here, each followed by
 controls.css), the settings of prefs.js here, the layout of xulstore.json here (toolbar, sidebar, message header) and
 the add-on Mail Quick Actions (addon/ here) in the extensions folder; Thunderbird asks once to turn it on.
+Other rules in the two style sheets (another theme such as FluentBird, own rules) would mix with the look: they are
+set aside in chrome/userChrome.before-mail-look.css and userContent.before-mail-look.css, which Thunderbird does not
+load, and come back with remove.
 The values before are saved once in the profile's mail-look.backup.json; revert puts a saved value back unless the
 user changed the setting since.
 """
@@ -108,8 +112,25 @@ def css_split(path):
     return text[:b] + text[e + len(END):].lstrip("\n"), text[b + len(BEGIN):e].strip("\n")
 
 
-def css_set(path, kit):   # kit: the rules to put in, None = take the block out
+def aside_path(path):   # userChrome.css -> userChrome.before-mail-look.css: Thunderbird does not load it
+    return f"{path[:-len('.css')]}.before-mail-look.css"
+
+
+def css_others(path):
+    """The rules outside the block (another theme, own rules): (number of lines, first line) or None."""
+    lines = [l.strip() for l in css_split(path)[0].splitlines() if l.strip()]
+    return (len(lines), lines[0]) if lines else None
+
+
+def css_set(path, kit, aside=False):   # kit: the rules to put in, None = take the block out; aside: set the rest aside
     rest, _ = css_split(path)
+    if aside and rest.strip():
+        a = aside_path(path)
+        before = read(a) if os.path.exists(a) else ""
+        if before and not before.endswith("\n"):
+            before += "\n"
+        atomic(a, before + rest)   # first: the rules are in one of the two files at any time
+        rest = ""
     if kit is not None:
         if rest and not rest.endswith("\n"):
             rest += "\n"   # the marker must start a line
@@ -120,6 +141,18 @@ def css_set(path, kit):   # kit: the rules to put in, None = take the block out
             os.remove(path)
     else:
         atomic(path, rest)
+
+
+def css_restore(path):
+    """The rules set aside come back, before anything written into the file since."""
+    a = aside_path(path)
+    if not os.path.exists(a):
+        return
+    text, since = read(a), (read(path) if os.path.exists(path) else "")
+    if not text.endswith("\n"):
+        text += "\n"
+    atomic(path, text + since)
+    os.remove(a)
 
 
 def css_same(path, kit):
@@ -263,6 +296,8 @@ def main():
     ap.add_argument("command", nargs="?", default="install", choices=["install", "remove", "status"])
     ap.add_argument("--profile", help="the Thunderbird profile folder (default: the default profile)")
     ap.add_argument("--yes", action="store_true", help="do not ask")
+    ap.add_argument("--keep-css", action="store_true",
+                    help="leave other rules in userChrome.css and userContent.css (default: set aside while the look is on)")
     args = ap.parse_args()
     prof = args.profile or find()
     if not prof or not os.path.isdir(prof):
@@ -274,13 +309,24 @@ def main():
         return (css_same(chrome, kit_css("userChrome.css")) and css_same(ucontent, kit_css("userContent.css"))
                 and settings("status", prof, backup) and addon("same", prof))
 
+    others = {} if args.keep_css else {path: o for path in (chrome, ucontent) if (o := css_others(path))}
+
     if args.command == "status":
         return 0 if applied() else 1
     if args.command == "install":
-        if applied():
+        if applied() and not others:
             print("Thunderbird already looks like Mail.")
             return 0
-        print(f"Thunderbird like Mail (profile {prof}):\n{CHANGES}")
+        if applied():
+            print(f"Thunderbird looks like Mail (profile {prof}), but other rules mix with the look:")
+        else:
+            print(f"Thunderbird like Mail (profile {prof}):\n{CHANGES}")
+        for path, (n, first) in others.items():
+            name = os.path.basename(path)
+            start = first if len(first) <= 40 else first[:37] + "..."
+            print(f"   Other rules: {n} line{'s' if n != 1 else ''} in chrome/{name} (an older theme or your own: "
+                  f"\"{start}\"),\n        set aside in chrome/{os.path.basename(aside_path(path))}; remove brings them"
+                  " back, --keep-css leaves them")
         if not args.yes:
             a = ask("   Apply these changes? [Y/n] ")
             if a is None:
@@ -297,17 +343,21 @@ def main():
             return 3
     if args.command == "install":
         settings("apply", prof, backup)
-        css_set(chrome, kit_css("userChrome.css"))
-        css_set(ucontent, kit_css("userContent.css"))
+        css_set(chrome, kit_css("userChrome.css"), aside=chrome in others)
+        css_set(ucontent, kit_css("userContent.css"), aside=ucontent in others)
         addon("install", prof)
         if not applied():
             print("Some changes could not be made.")
             return 1
         print("Done - start Thunderbird to see it. Turn on the quick actions once: app menu > Add-ons and Themes >\n"
-              "   Extensions > Mail Quick Actions (Thunderbird keeps add-ons copied into the profile off until you do).")
+              "   Extensions > Mail Quick Actions (Thunderbird keeps add-ons copied into the profile off until you do).\n"
+              "   The look is not a theme of that list: it follows the one chosen there. Light or dark: app menu > Add-ons\n"
+              "   and Themes > Themes > Light or Dark; System theme - auto follows the desktop.")
     else:
         css_set(chrome, None)
         css_set(ucontent, None)
+        css_restore(chrome)
+        css_restore(ucontent)
         addon("remove", prof)
         settings("revert", prof, backup)
         print("Thunderbird looks and works as before (settings you changed since are kept).")
