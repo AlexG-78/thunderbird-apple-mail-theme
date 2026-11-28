@@ -8,6 +8,11 @@
 /* --- main window: toolbar in the list's colour, a small search field at the end. With the kit's add-on (Mail
  * Quick Actions) it knows where the sidebar ends and the message starts: the sidebar's grey reaches the top under the
  * window buttons and the action buttons sit over the message, as in Mail. */
+/* the toolbar's text and icons (≡ among them) in the look's colour: Thunderbird 161 takes the desktop's title bar
+ * colour (-moz-headerbartext), which need not suit the look's toolbar ground */
+#navigation-toolbox {
+  color: var(--mail-text) !important;
+}
 #unifiedToolbar {
   background: transparent !important;   /* the container below spans the whole width: its gradient lines up */
   border-block-end-color: transparent !important;

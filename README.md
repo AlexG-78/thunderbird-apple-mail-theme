@@ -49,19 +49,21 @@ fetched from the internet.
 | `xulstore.json` | the layout in [xulstore.json](xulstore.json): toolbar, sidebar, message header |
 | `extensions/` | the add-on in [addon/](addon/) as an .xpi |
 | `mail-look.backup.json` | the values from before, for `remove` |
+| `~/snap/thunderbird/<revision>/.config/user-dirs.dirs` | Linux snap only: the snap's Downloads is its own folder, read-only, so its temporary files (opened attachments) no longer land in `Downloads/thunderbird.tmp` |
 
 ## Platforms
 
 - **Windows** (tested with Thunderbird 160): the window buttons move to the left, Close first, as on a Mac. Windows
   with a title bar of their own (compose, a message in its own window) keep Windows' buttons.
-- **Linux** (headless tests with Thunderbird 140 ESR, the snap): the window buttons follow the desktop's button
-  layout. The desktop parts (dock icon, GTK title bars and temporary folder of the snap) stay in
-  [mbp115-linux](https://github.com/AlexG-78/mbp115-linux).
+- **Linux** (headless tests with Thunderbird 140 ESR and 161, the snap): the window buttons follow the desktop's
+  button layout. With the snap, its temporary folder leaves Downloads (see the table). The other desktop parts (dock
+  icon, GTK title bars) stay in [mbp115-linux](https://github.com/AlexG-78/mbp115-linux).
 - **macOS**: not tested.
 
 ## Tests
 
-- `python test/test_install.py` - install, set aside other rules, change, install again, remove on a made-up profile
+- `python test/test_install.py` - install, set aside other rules, change, install again, remove on a made-up profile;
+  on Linux the snap's temporary folder in a made-up home
 - `python test/shot.py out.png [--dark]` - a screenshot of a headless Thunderbird with made-up mails and the look
 - `test/run.sh`, `test/survey.sh` - the same in a headless GNOME Shell (Linux, Thunderbird snap)
 

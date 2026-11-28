@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Sandbox test for install.py: a made-up profile with the user's own settings and userChrome.css; install (the own
-rules are set aside), a later change by the user, install again, remove (they come back). Changes nothing outside its
-temporary directory.   python test/test_install.py"""
+rules are set aside), a later change by the user, install again, remove (they come back); on Linux the snap's
+temporary folder in a made-up home. Changes nothing outside its temporary directories.   python test/test_install.py"""
 import json
 import os
 import subprocess
@@ -13,8 +13,9 @@ DOC = "chrome://messenger/content/messenger.xhtml"
 OWN = '/* my own rule */\n#folderPane { color: red; }'   # no newline at the end
 
 
-def run(p, *args):
-    return subprocess.run([sys.executable, "-I", INST, *args, "--profile", p], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+def run(p, *args, env=None):
+    return subprocess.run([sys.executable, "-I", INST, *args, "--profile", p], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, env=env)
 
 
 def text(path):
@@ -68,4 +69,38 @@ with tempfile.TemporaryDirectory() as p:
     assert text(chrome) == OWN + "\n#later { color: blue; }\n" and not os.path.exists(aside), "the rules come back"
     assert not os.path.exists(f"{p}/chrome/userContent.css")
     assert not os.path.exists(f"{p}/extensions/mbp115-quick-actions@alexg-78.xpi") and not os.path.exists(f"{p}/mail-look.backup.json")
+
+# the Linux snap: its temporary folder leaves Downloads (a made-up home: the snap's per-revision user-dirs.dirs)
+if sys.platform.startswith("linux"):
+    with tempfile.TemporaryDirectory() as home:
+        snap = f"{home}/snap/thunderbird"
+        p = f"{snap}/common/.thunderbird/x.default"
+        os.makedirs(p)
+        os.makedirs(f"{home}/.config")
+        os.makedirs(f"{home}/Downloads/thunderbird.tmp")
+        for name in ("Downloads/thunderbird.tmp/temp", "Downloads/keep"):
+            open(f"{home}/{name}", "w").close()
+        with open(f"{p}/prefs.js", "w", encoding="utf-8") as f:
+            f.write("// Mozilla User Preferences\n")
+        real = '# written by xdg-user-dirs-update\nXDG_DESKTOP_DIR="$HOME/Desktop"\nXDG_DOWNLOAD_DIR="$HOME/Downloads"\n'
+        with open(f"{home}/.config/user-dirs.dirs", "w", encoding="utf-8") as f:
+            f.write(real)
+        copy = real.replace('="$HOME', f'="{home}')   # the launcher's copy, $HOME written out
+        revs = [f"{snap}/{r}/.config/user-dirs.dirs" for r in ("1138", "1346")]   # an update leaves two revisions
+        for r in revs:
+            os.makedirs(os.path.dirname(r))
+            with open(r, "w", encoding="utf-8") as f:
+                f.write(copy)
+        os.symlink("1138", f"{snap}/current")
+        env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=f"{home}/.config")
+        r = run(p, "--yes", env=env)
+        assert r.returncode == 0 and "temporary files" in r.stdout, r.stdout + r.stderr
+        line = f'XDG_DOWNLOAD_DIR="{home}/snap/thunderbird/common"'
+        for rev in revs:
+            assert line in text(rev).splitlines() and "Desktop" in text(rev) and not os.access(rev, os.W_OK), rev
+        assert not os.path.exists(f"{home}/Downloads/thunderbird.tmp") and os.path.exists(f"{home}/Downloads/keep")
+        assert run(p, "status", env=env).returncode == 0
+        assert run(p, "remove", env=env).returncode == 0
+        for rev in revs:
+            assert text(rev) == copy and os.access(rev, os.W_OK), "the snap's Downloads is the real one again"
 print("ok")

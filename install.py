@@ -15,6 +15,7 @@ the add-on Mail Quick Actions (addon/ here) in the extensions folder; Thunderbir
 Other rules in the two style sheets (another theme such as FluentBird, own rules) would mix with the look: they are
 set aside in chrome/userChrome.before-mail-look.css and userContent.before-mail-look.css, which Thunderbird does not
 load, and come back with remove.
+With the Linux snap's profile, the snap's temporary files (opened attachments) move out of Downloads (see snap_tmp).
 The values before are saved once in the profile's mail-look.backup.json; revert puts a saved value back unless the
 user changed the setting since.
 """
@@ -23,6 +24,7 @@ import configparser
 import json
 import os
 import re
+import shutil
 import sys
 import zipfile
 
@@ -280,6 +282,74 @@ def addon(cmd, profile):
     return True
 
 
+# --- the snap's temporary folder (Linux, Thunderbird snap only)
+# The snap's launcher (bin/tmpdir) sets TMPDIR to <its Downloads>/thunderbird.tmp, so opened attachments and crash
+# reports land in the user's Downloads. It takes that folder from its own copy of user-dirs.dirs, one per revision
+# (~/snap/thunderbird/<revision>/.config). There Downloads names the snap's own folder; Thunderbird itself asks where
+# to save. The copy is read-only: the launcher (desktop-launch of the GNOME content snap) writes the real file over it
+# after every snap or runtime update, and that write fails harmlessly. Were it to succeed, the launcher would move the
+# visible things in the snap's folder (only thunderbird.tmp: the profile lives in .thunderbird) to the new Downloads.
+# remove writes the real file back itself, so the launcher sees no change and moves nothing.
+def snap_home(profile):
+    """~/snap/thunderbird when the profile is the snap's, else None."""
+    base = os.path.realpath(os.path.expanduser("~/snap/thunderbird"))
+    inside = os.path.realpath(profile).startswith(base + os.sep)
+    return base if sys.platform.startswith("linux") and inside and os.path.isdir(base) else None
+
+
+def snap_dirs_files(base):
+    return sorted(f"{base}/{r}/.config/user-dirs.dirs" for r in os.listdir(base)
+                  if r.isdigit() and os.path.isfile(f"{base}/{r}/.config/user-dirs.dirs"))
+
+
+def real_user_dirs():
+    """The desktop's own user-dirs.dirs, $HOME written out as the launcher does, or None."""
+    path = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "user-dirs.dirs")
+    if not os.path.isfile(path):
+        return None
+    home = os.path.expanduser("~")
+    return "".join(l if l.startswith("#") else l.replace("$HOME", home) for l in read(path).splitlines(True))
+
+
+def real_downloads():
+    text = real_user_dirs() or ""
+    m = re.search(r'^XDG_DOWNLOAD_DIR="(.*)"\s*$', text, re.M)
+    return m.group(1) if m else os.path.expanduser("~/Downloads")
+
+
+def snap_tmp(cmd, base):   # cmd: same, set, unset
+    line = f'XDG_DOWNLOAD_DIR="{base}/common"'
+    files = snap_dirs_files(base)
+    ours = [f for f in files if line in read(f).splitlines()]
+    if cmd == "same":
+        return all(f in ours and not os.access(f, os.W_OK) for f in files)
+    if cmd == "set":
+        for f in files:
+            if f in ours and not os.access(f, os.W_OK):
+                continue
+            text = "".join(l for l in read(f).splitlines(True) if not l.startswith("XDG_DOWNLOAD_DIR="))
+            if text and not text.endswith("\n"):
+                text += "\n"
+            tmp = f"{f}.mail-look-tmp"
+            with open(tmp, "w", encoding="utf-8", newline="\n") as out:
+                out.write(f"{text}{line}\n")
+            os.chmod(tmp, 0o444)
+            os.replace(tmp, f)
+        old = os.path.join(real_downloads(), "thunderbird.tmp")
+        if os.path.isdir(old) and not os.path.islink(old):
+            shutil.rmtree(old, ignore_errors=True)
+    if cmd == "unset":
+        real = real_user_dirs()
+        for f in ours:
+            text = real if real is not None else read(f).replace(line, f'XDG_DOWNLOAD_DIR="{real_downloads()}"')
+            tmp = f"{f}.mail-look-tmp"
+            with open(tmp, "w", encoding="utf-8", newline="\n") as out:
+                out.write(text)
+            os.chmod(tmp, 0o664)
+            os.replace(tmp, f)
+    return True
+
+
 def ask(prompt):
     """The answer in lower case; None without a terminal (Windows takes the null device for one: input() ends)."""
     if not sys.stdin.isatty():
@@ -305,9 +375,14 @@ def main():
         return 4
     chrome, ucontent, backup = f"{prof}/chrome/userChrome.css", f"{prof}/chrome/userContent.css", f"{prof}/mail-look.backup.json"
 
-    def applied():
+    snap = snap_home(prof)
+
+    def look():
         return (css_same(chrome, kit_css("userChrome.css")) and css_same(ucontent, kit_css("userContent.css"))
                 and settings("status", prof, backup) and addon("same", prof))
+
+    def applied():
+        return look() and (not snap or snap_tmp("same", snap))
 
     others = {} if args.keep_css else {path: o for path in (chrome, ucontent) if (o := css_others(path))}
 
@@ -317,10 +392,13 @@ def main():
         if applied() and not others:
             print("Thunderbird already looks like Mail.")
             return 0
-        if applied():
-            print(f"Thunderbird looks like Mail (profile {prof}), but other rules mix with the look:")
+        if look():
+            print(f"Thunderbird looks like Mail (profile {prof}); still to do:")
         else:
             print(f"Thunderbird like Mail (profile {prof}):\n{CHANGES}")
+        if snap and not snap_tmp("same", snap):
+            print(f"   The snap's temporary files (opened attachments) leave Downloads for {snap}/common;\n"
+                  f"        the folder {os.path.join(real_downloads(), 'thunderbird.tmp')} is deleted")
         for path, (n, first) in others.items():
             name = os.path.basename(path)
             start = first if len(first) <= 40 else first[:37] + "..."
@@ -346,6 +424,8 @@ def main():
         css_set(chrome, kit_css("userChrome.css"), aside=chrome in others)
         css_set(ucontent, kit_css("userContent.css"), aside=ucontent in others)
         addon("install", prof)
+        if snap:
+            snap_tmp("set", snap)
         if not applied():
             print("Some changes could not be made.")
             return 1
@@ -359,6 +439,8 @@ def main():
         css_restore(chrome)
         css_restore(ucontent)
         addon("remove", prof)
+        if snap:
+            snap_tmp("unset", snap)
         settings("revert", prof, backup)
         print("Thunderbird looks and works as before (settings you changed since are kept).")
     return 0
