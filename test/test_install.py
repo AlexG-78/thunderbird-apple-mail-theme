@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Sandbox test for install.py: a made-up profile with the user's own settings and userChrome.css; install, a later
-change by the user, install again, remove. Changes nothing outside its temporary directory.   python test/test_install.py"""
+"""Sandbox test for install.py: a made-up profile with the user's own settings and userChrome.css; install (the own
+rules are set aside), a later change by the user, install again, remove (they come back). Changes nothing outside its
+temporary directory.   python test/test_install.py"""
 import json
 import os
 import subprocess
@@ -41,7 +42,8 @@ with tempfile.TemporaryDirectory() as p:
     prefs = text(f"{p}/prefs.js")
     assert 'user_pref("mail.threadpane.cardsview.rowcount", 3);' in prefs and 'A \\"quoted\\" name' in prefs
     assert xul("folderTree", "mode") == "smart" and xul("folderTree", "compact") == "true" and xul("messengerWindow", "width") == "900"
-    assert text(chrome).startswith(OWN + "\n/* mbp115-mail begin */\n"), "the user's own rule stays, the block starts a line"
+    aside = f"{p}/chrome/userChrome.before-mail-look.css"
+    assert text(chrome).startswith("/* mbp115-mail begin */\n") and text(aside) == OWN, "other rules are set aside"
     assert os.path.exists(f"{p}/chrome/userContent.css") and os.path.exists(f"{p}/extensions/mbp115-quick-actions@alexg-78.xpi")
 
     # the user changes a setting afterwards: a second install leaves it, remove keeps it
@@ -49,12 +51,21 @@ with tempfile.TemporaryDirectory() as p:
         f.write(prefs.replace('"mail.pane_config.dynamic", 2', '"mail.pane_config.dynamic", 1'))
     assert run(p, "--yes").returncode == 0 and '"mail.pane_config.dynamic", 1' in text(f"{p}/prefs.js")
     assert text(chrome).count("mbp115-mail begin") == 1, "one block after a second install"
+    # a rule the user adds later is set aside too, after the first; --keep-css leaves it
+    with open(chrome, "a", encoding="utf-8") as f:
+        f.write("#later { color: blue; }\n")
+    r = run(p, "--yes", "--keep-css")
+    assert r.returncode == 0 and "already" in r.stdout and "#later" in text(chrome), r.stdout
+    r = run(p, "--yes")
+    assert r.returncode == 0 and "Other rules: 1 line in chrome/userChrome.css" in r.stdout, r.stdout
+    assert "#later" not in text(chrome) and text(aside) == OWN + "\n#later { color: blue; }\n"
 
     assert run(p, "remove").returncode == 0
     prefs = text(f"{p}/prefs.js")
     assert 'user_pref("mail.threadpane.cardsview.rowcount", 2);' in prefs and '"mail.pane_config.dynamic", 1' in prefs
     assert "mail.openMessageBehavior" not in prefs, "a setting that was not there before is gone again"
     assert xul("folderTree", "mode") == "all" and xul("spacesToolbar", "hidden") is None
-    assert text(chrome) == OWN + "\n" and not os.path.exists(f"{p}/chrome/userContent.css")
+    assert text(chrome) == OWN + "\n#later { color: blue; }\n" and not os.path.exists(aside), "the rules come back"
+    assert not os.path.exists(f"{p}/chrome/userContent.css")
     assert not os.path.exists(f"{p}/extensions/mbp115-quick-actions@alexg-78.xpi") and not os.path.exists(f"{p}/mail-look.backup.json")
 print("ok")

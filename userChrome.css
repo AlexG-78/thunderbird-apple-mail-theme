@@ -1,5 +1,6 @@
-/* Mail look for Thunderbird 159 (mbp115 kit, tools/mail, MIT): grey sidebar, a plain message list with blue unread
- * dots and rounded selections, a quiet message header. Light and dark follow the system style.
+/* Mail look for Thunderbird 140 ESR and 159 (mbp115 kit, tools/mail, MIT): grey sidebar, a plain message list with
+ * blue unread dots and rounded selections, a quiet message header. Light and dark follow the theme chosen in Add-ons
+ * and Themes (System theme - auto: the desktop's style).
  * Thunderbird's own layout settings (vertical view, two-line cards, icon toolbar, big avatar) come from prefs.js and
  * xulstore.json next to this file. Only colours, sizes and spacing live here: no images.
  * userChrome.css is a user sheet: Thunderbird's own rules win over it unless a declaration is !important. */
@@ -248,6 +249,7 @@ unified-toolbar {
 /* --- message list: rows on one surface, a hairline between them, Mail's selection */
 #threadTree,
 #threadPane {
+  --tree-pane-background: var(--mail-bg) !important;   /* Thunderbird 140 also paints each card with it */
   background-color: var(--mail-bg) !important;
 }
 #threadTree[rows="thread-card"] {
@@ -336,15 +338,16 @@ unified-toolbar {
   :root[mbp115-quick-actions] & .card-layout.children button.twisty .thread-replies {
     display: none !important;
   }
-  /* unread: a dot in the accent colour; the sender is always bold, the subject never */
-  & .card-layout .read-status-column {
+  /* unread: a dot in the accent colour; the sender is always bold, the subject never. The dot's column is
+   * .read-status-column since Thunderbird 159, the first .thread-card-column up to 140 ESR. */
+  & .card-layout :is(.read-status-column, .card-container > .thread-card-column:first-child) {
     inline-size: 22px !important;
     align-items: center !important;
   }
   & .card-layout .read-status {
     display: none !important;
   }
-  & .card-layout:is([data-properties~="unread"], .collapsed[data-properties~="hasUnread"]) .read-status-column::before {
+  & .card-layout:is([data-properties~="unread"], .collapsed[data-properties~="hasUnread"]) :is(.read-status-column, .card-container > .thread-card-column:first-child)::before {
     content: "";
     inline-size: 9px;
     block-size: 9px;
@@ -352,10 +355,10 @@ unified-toolbar {
     border-radius: 50%;
     background-color: var(--mail-accent);
   }
-  &:is(:focus, :focus-within) .card-layout.selected .read-status-column::before {
+  &:is(:focus, :focus-within) .card-layout.selected :is(.read-status-column, .card-container > .thread-card-column:first-child)::before {
     background-color: var(--mail-accent-text);
   }
-  & .card-layout .read-status-column {
+  & .card-layout :is(.read-status-column, .card-container > .thread-card-column:first-child) {
     justify-content: flex-start !important;
   }
   /* one account colour bar per row in unified folders: Mail has none */

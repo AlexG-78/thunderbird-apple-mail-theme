@@ -12,3 +12,5 @@ user_pref("mail.ui.display.dateformat.thisweek", 4);
 user_pref("mail.openMessageBehavior", 0);
 // no progress window while sending, Mail has none; the status line shows it and errors still come as a dialog
 user_pref("mailnews.show_send_progress", false);
+// no see-through window ground (Windows 11's Mica, which themes like FluentBird turn on): Mail's windows are opaque
+user_pref("widget.windows.mica", false);
